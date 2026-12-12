@@ -52,6 +52,15 @@ header.top p{margin:6px 0 0;color:var(--muted);font-size:14px}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
 .chip{position:relative}
 .chip input{position:absolute;opacity:0;inset:0;margin:0}
+.lenrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.text.numin{width:120px;flex:none;font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;text-align:center}
+.unit{font-weight:700}
+.presethead{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:4px}
+.presethead .sub{font-size:12px;font-weight:700;letter-spacing:.1em;color:var(--muted)}
+.pbtn{min-height:44px;padding:0 16px;border:1.5px solid var(--line);border-radius:999px;background:var(--surface);font-weight:700;font-variant-numeric:tabular-nums}
+.pbtn.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+#presetRow.editing .pbtn{border-style:dashed;border-color:var(--accent);color:var(--accent);background:var(--surface)}
+#lenNote.warn{color:var(--bad)}
 .chip span{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 16px;border:1.5px solid var(--line);border-radius:999px;background:var(--surface);font-weight:500}
 .chip input:checked + span{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .chip small{font-size:12px;opacity:.7;font-weight:400}
@@ -258,11 +267,19 @@ textarea.csv{width:100%;min-height:120px;font:12px ui-monospace,monospace;border
   <div class="group">
     <div class="label" data-t="len"></div>
     <div class="chips">
-      <label class="chip"><input type="radio" name="len" id="n-20" value="q20" checked><span data-t="len20"></span></label>
-      <label class="chip"><input type="radio" name="len" id="n-60" value="s60"><span data-t="len60"></span></label>
-      <label class="chip"><input type="radio" name="len" id="n-120" value="s120"><span data-t="len120"></span></label>
-      <label class="chip"><input type="radio" name="len" id="n-free" value="free"><span data-t="lenFree"></span></label>
+      <label class="chip"><input type="radio" name="lenType" id="lt-count" value="count" checked><span data-t="lt_count"></span></label>
+      <label class="chip"><input type="radio" name="lenType" id="lt-time" value="time"><span data-t="lt_time"></span></label>
+      <label class="chip"><input type="radio" name="lenType" id="lt-free" value="free"><span data-t="lenFree"></span></label>
     </div>
+    <div class="lenrow" id="lenRow">
+      <input id="lenVal" class="text numin" type="number" inputmode="decimal" value="20" aria-labelledby="lenUnit">
+      <span id="lenUnit" class="unit"></span>
+      <span id="lenEst" class="note"></span>
+    </div>
+    <div class="presethead"><span class="sub" data-t="presets"></span><button class="link-btn" id="presetEdit" data-t="presetEdit"></button></div>
+    <div class="chips" id="presetRow"></div>
+    <p class="note" id="presetHint" data-t="presetHint" hidden></p>
+    <p class="note" id="lenNote"></p>
   </div>
 
   <div class="group">
@@ -346,7 +363,13 @@ const STR = {
     orientNote:'按開始後會切成全螢幕並鎖定橫向。手機不支援鎖定時，畫面會直接轉 90 度：請把手機頂端朝左擺放。',
     level:'難度', l1:'1 基礎', l2:'2 進階', l3:'3 高壓',
     limit:'每題時限', lim0:'不限', lim3:'3 秒', lim5:'5 秒', lim8:'8 秒',
-    len:'訓練長度', len20:'20 題', len60:'60 秒', len120:'2 分鐘', lenFree:'手動停止',
+    len:'訓練長度', lt_count:'題數', lt_time:'時間', lenFree:'手動停止',
+    u_count:'題', u_time:'分鐘', est:m => `約 ${m} 分鐘`,
+    presets:'常用快捷（點一下套用）', presetEdit:'編輯快捷', presetDone:'完成',
+    presetHint:'編輯中：先設好上面的題數或時間，再點要存入的快捷按鈕。',
+    pLabel:p => p.t === 'count' ? `${p.v} 題` : `${p.v} 分鐘`,
+    lenCap:'上限 1200 題／60 分鐘。',
+    lenWarn:'30 分鐘以上是研究用來誘發心智疲勞的時長，適合腦耐力訓練；若重點是動作品質，建議縮短。',
     voice:'語音', voice_b:'唸出題目', voice_s:'眼睛離開螢幕時用；顏色干擾題仍需看螢幕。朗讀中就可以作答',
     start:'開始', hist:'最近紀錄（只存在這台裝置）', clearAll:'清除全部', clearConfirm:'再按一次確認清除',
     histEmpty:'還沒有紀錄。完成一輪訓練後會出現在這裡。', unnamed:'未命名', del:'刪除這筆紀錄',
@@ -366,9 +389,9 @@ const STR = {
     type:{math:'數學', stroop:'顏色干擾', count:'圖形計數'},
     mode:{choice:'選擇題', tf:'是非題', short:'簡答題'},
     levelNote:{
-      1:'數學：個位數加減。顏色：多數字色一致。計數：只數形狀。',
-      2:'數學：二位數加減、九九乘法。顏色：多數字色衝突。計數：數顏色或形狀。',
-      3:'數學：二位數混合運算。顏色：規則隨機切換「看顏色／讀字」。計數：顏色＋形狀同時符合。'
+      1:'數學：個位數加減。顏色：約四成字色一致。計數：只數形狀。',
+      2:'數學：二位數加減一位數（一定要進位或借位）、二位數乘一位數。顏色：多數衝突，偶爾切換成「讀字」。計數：數顏色或形狀。',
+      3:'數學：二位數加減二位數（一定要進位或借位）、較大的二位數乘一位數。顏色：常常切換「看顏色／讀字」。計數：顏色＋形狀同時符合。'
     },
     g_load:'載入手勢辨識…（第一次約需 10–30 秒）', g_cam:'開啟前鏡頭…', g_fail:'手勢辨識無法啟動',
     g_deny:'相機權限被拒絕。請在瀏覽器設定允許相機，或用安裝到手機的 App 開啟。',
@@ -410,7 +433,13 @@ const STR = {
     orientNote:'Start goes full screen and locks landscape. If the phone can\'t lock it, the screen turns 90°: place the phone with its top pointing left.',
     level:'Level', l1:'1 Basic', l2:'2 Advanced', l3:'3 High load',
     limit:'Time per question', lim0:'No limit', lim3:'3 s', lim5:'5 s', lim8:'8 s',
-    len:'Session length', len20:'20 questions', len60:'60 s', len120:'2 min', lenFree:'Until stopped',
+    len:'Session length', lt_count:'Questions', lt_time:'Time', lenFree:'Until stopped',
+    u_count:'questions', u_time:'minutes', est:m => `about ${m} min`,
+    presets:'Quick picks (tap to apply)', presetEdit:'Edit quick picks', presetDone:'Done',
+    presetHint:'Editing: set the questions or time above, then tap the quick pick to save it there.',
+    pLabel:p => p.t === 'count' ? `${p.v} Q` : `${p.v} min`,
+    lenCap:'Limit: 1200 questions / 60 minutes.',
+    lenWarn:'30 minutes or more is the range studies use to induce mental fatigue. Good for brain endurance training; shorten it if movement quality is the focus.',
     voice:'Voice', voice_b:'Read questions aloud', voice_s:'For when eyes are off the screen. Stroop still needs the screen. You can answer while it is reading',
     start:'Start', hist:'Recent sessions (this device only)', clearAll:'Clear all', clearConfirm:'Tap again to clear',
     histEmpty:'No sessions yet. Finish a round and it shows up here.', unnamed:'Unnamed', del:'Delete this record',
@@ -430,9 +459,9 @@ const STR = {
     type:{math:'Math', stroop:'Stroop', count:'Count'},
     mode:{choice:'Multiple choice', tf:'Yes/No', short:'Short answer'},
     levelNote:{
-      1:'Math: single-digit + and −. Stroop: ink often matches the word. Count: by shape only.',
-      2:'Math: two-digit + and −, times tables. Stroop: ink mostly clashes with the word. Count: by color or by shape.',
-      3:'Math: harder two-digit problems. Stroop: the rule switches between INK and WORD. Count: color and shape together.'
+      1:'Math: single-digit + and −. Stroop: ink matches the word about 40% of the time. Count: by shape only.',
+      2:'Math: two-digit ± one-digit (always carry or borrow), two-digit × one-digit. Stroop: mostly clashing, sometimes switches to WORD. Count: by color or by shape.',
+      3:'Math: two-digit ± two-digit (always carry or borrow), larger two-digit × one-digit. Stroop: often switches between INK and WORD. Count: color and shape together.'
     },
     g_load:'Loading gesture detection… (first time takes 10–30 s)', g_cam:'Opening the front camera…', g_fail:'Gesture detection could not start',
     g_deny:'Camera permission was denied. Allow the camera in browser settings, or open the installed app.',
@@ -468,6 +497,7 @@ function applyLang(){
   document.querySelectorAll('[data-h]').forEach(el => { el.innerHTML = T(el.dataset.h); });
   $('#athlete').placeholder = T('athlete_ph');
   updateLevelNote(); renderHist();
+  if($('#lenVal')) syncLenUI();
 }
 
 const COLORS = [
@@ -486,19 +516,31 @@ const SHAPES = [
 ];
 
 /* ---------- question generators ---------- */
-function numOptions(ans, n = 4){
+// 錯誤答案也必須「看起來可能對」：減法結果要比被減數小、加法和乘法結果要比兩個數都大、不能是負數。
+// 像 25 − 3 = 34 這種一眼就能用「方向」否定的答案，任何難度都不出。
+function plausible(q, x){
+  if(x < 0 || !Number.isInteger(x)) return false;
+  if(!q) return true;
+  if(q.op === '−') return x < q.a;
+  return x > Math.max(q.a, q.b);
+}
+function numOptions(ans, n = 4, q = null){
   const set = new Set([ans]);
   const spread = Math.max(2, Math.ceil(ans*0.15)+1);
   let guard = 0;
-  while(set.size < n && guard++ < 200){
+  while(set.size < n && guard++ < 300){
     const d = ans + pick([-1,1]) * rnd(1, spread);
-    if(d >= 0) set.add(d);
+    if(plausible(q, d)) set.add(d);
   }
-  let x = ans + 1; while(set.size < n){ set.add(x++); }
+  for(let x = 1; set.size < n && x < 50; x++){
+    if(plausible(q, ans + x)) set.add(ans + x);
+    if(set.size < n && plausible(q, ans - x)) set.add(ans - x);
+  }
   return shuffle([...set]);
 }
-/* 數學干擾選項：2×2 格子。正解 ans、ans+t（十位不同）、ans+u（個位不同）、ans+t+u（都不同）。
-   每個位數上，正解的數字都至少和另一個選項相同，所以只看個位或只看十位都選不出來。 */
+/* 數學干擾選項：2×2 格子。正解 ans、ans+t（只錯十位，像忘了進位／借位）、ans+u（只錯個位）、ans+t+u（兩位都錯）。
+   每個位數上，正解的數字都至少和另一個選項相同，所以只看個位或只看十位都選不出來。
+   每個選項也都要通過「方向」檢查，不能一眼就排除。 */
 function digitsPaired(opts, ans){
   for(let pos = 1; pos <= 100; pos *= 10){
     const dig = n => Math.floor(n / pos) % 10;
@@ -506,56 +548,83 @@ function digitsPaired(opts, ans){
   }
   return true;
 }
-function gridDistractors(ans){
-  for(let tries = 0; tries < 20; tries++){
+function gridDistractors(ans, q){
+  for(let tries = 0; tries < 40; tries++){
     const d = ans % 10, us = [];
     if(d <= 7) us.push(1, 2);
     if(d >= 2) us.push(-1, -2);
-    const u = pick(us);
-    const t = pick(ans >= 10 ? [10, -10] : [10]);
+    const ts = [10, -10].filter(t => plausible(q, ans + t));
+    if(!ts.length || !us.length) return null;
+    const u = pick(us), t = pick(ts);
     const opts = [ans, ans + t, ans + u, ans + t + u];
-    if(digitsPaired(opts, ans)) return opts.slice(1);
+    if(opts.slice(1).every(x => plausible(q, x)) && digitsPaired(opts, ans)) return opts.slice(1);
   }
   return null;
 }
-function mathOptions(ans, level){
-  const g = level === 1 ? null : gridDistractors(ans);
-  return g ? shuffle([ans, ...g]) : numOptions(ans);
+function mathOptions(ans, level, q){
+  const g = level === 1 ? null : gridDistractors(ans, q);
+  return g ? shuffle([ans, ...g]) : numOptions(ans, 4, q);
 }
 /* 三選一：同一個 2×2 格子，隨機拿掉正解以外的一個角。
-   三個選項不可能讓每個位數都藏住正解，但拿掉哪個角是隨機的：
    「選跟另外兩個都有共同數字的那個」只有 1/3 機率對，等於亂猜；只算一個位數時，要先算出來才知道夠不夠。 */
-function mathOptions3(ans, level){
-  const g = level === 1 ? null : gridDistractors(ans);
-  return g ? shuffle([ans, ...shuffle([...g]).slice(0, 2)]) : numOptions(ans, 3);
+function mathOptions3(ans, level, q){
+  const g = level === 1 ? null : gridDistractors(ans, q);
+  return g ? shuffle([ans, ...shuffle([...g]).slice(0, 2)]) : numOptions(ans, 3, q);
 }
-// 是非題的錯誤答案：只錯個位、只錯十位、兩個都錯，三種機率相同
-function mathWrong(ans, level){
-  const g = level === 1 ? null : gridDistractors(ans);
-  return g ? pick(g) : wrongNear(ans);
+// 是非題的錯誤答案：只錯十位（像忘了進位／借位）或只錯個位，各一半；都要通過方向檢查。
+// 不出「兩位都錯」：離正解太遠，用估算就能排除。
+function mathWrong(ans, level, q){
+  if(level > 1){
+    const tens = [10, -10].map(t => ans + t).filter(x => plausible(q, x));
+    const d = ans % 10;
+    const units = [1, 2, -1, -2].filter(u => d + u >= 0 && d + u <= 9).map(u => ans + u).filter(x => plausible(q, x));
+    const pool = Math.random() < 0.5 ? (tens.length ? tens : units) : (units.length ? units : tens);
+    if(pool.length) return pick(pool);
+  }
+  return wrongNear(ans, q);
 }
-function wrongNear(ans){
-  let v = ans + pick([-1,1]) * rnd(1,3);
-  if(v < 0 || v === ans) v = ans + rnd(1,3);
-  return v;
+function wrongNear(ans, q){
+  const c = [1,2,3,-1,-2,-3].map(k => ans + k).filter(x => plausible(q, x));
+  return c.length ? pick(c) : ans + 1;
+}
+// 出題：難度 2、3 的加減法一定要進位或借位（例如 23 − 5），逼選手處理十位數；乘法改成二位數乘一位數，不出九九乘法
+function mathOperands(level){
+  const units = n => n % 10;
+  for(let i = 0; i < 200; i++){
+    let a, b, op;
+    if(level === 1){
+      op = pick(['+','−']); a = rnd(2,9); b = rnd(1,9);
+      if(op === '−' && b > a) [a,b] = [b,a];
+      if(op === '−' && a === b) continue;
+      return {a, b, op};
+    }
+    op = pick(['+','−','×']);
+    if(level === 2){
+      if(op === '+'){ a = rnd(12,89); b = rnd(2,9); if(units(a) + b < 10 || units(a) === 0) continue; }
+      else if(op === '−'){ a = rnd(11,98); b = rnd(2,9); if(units(a) >= b) continue; }
+      else { a = rnd(11,19); b = rnd(2,5); }
+    } else {
+      if(op === '+'){ a = rnd(15,79); b = rnd(12,79); if(units(a) + units(b) < 10 || units(a) === 0 || units(b) === 0) continue; }
+      else if(op === '−'){ a = rnd(31,98); b = rnd(12,89); if(b >= a - 9 || units(b) <= units(a)) continue; }
+      else { a = rnd(12,29); b = rnd(3,9); if(a % 10 === 0) continue; }
+    }
+    return {a, b, op};
+  }
+  return {a:23, b:5, op:'−'};
 }
 
 function genMath(level, mode, three){
-  let a, b, op;
-  if(level === 1){ op = pick(['+','−']); a = rnd(1,9); b = rnd(1,9); }
-  else if(level === 2){ op = pick(['+','−','×']); if(op==='×'){ a=rnd(2,9); b=rnd(2,9); } else { a=rnd(10,50); b=rnd(2,19); } }
-  else { op = pick(['+','−','×']); if(op==='×'){ a=rnd(3,12); b=rnd(3,9); } else { a=rnd(20,99); b=rnd(11,89); } }
-  if(op === '−' && b > a) [a,b] = [b,a];
+  const q = mathOperands(level), {a, b, op} = q;
   const ans = op==='+' ? a+b : op==='−' ? a-b : a*b;
   const said = T('sayMath')(a, T('say')[op], b);
   if(mode === 'tf'){
     const truth = Math.random() < 0.5;
-    const shown = truth ? ans : mathWrong(ans, level);
+    const shown = truth ? ans : mathWrong(ans, level, q);
     return {type:'math', mode, kind:'bool', answer:truth,
       stage:`<div class="big">${a} ${op} ${b} = ${shown}</div>`,
       prompt:T('p_mathTf'), speak:said + T('sayEq')(shown), label:`${a}${op}${b}=${shown}`};
   }
-  const options = mode === 'choice' ? (three ? mathOptions3(ans, level) : mathOptions(ans, level)) : null;
+  const options = mode === 'choice' ? (three ? mathOptions3(ans, level, q) : mathOptions(ans, level, q)) : null;
   return {type:'math', mode, kind:'num', answer:ans, options,
     stage:`<div class="big">${a} ${op} ${b}</div>`, prompt:T('p_mathAns'), speak:said, label:`${a}${op}${b}`};
 }
@@ -564,10 +633,11 @@ function genStroop(level, mode, three){
   const word = pick(COLORS);
   const pCong = level===1 ? 0.4 : level===2 ? 0.2 : 0.15;
   const ink = Math.random() < pCong ? word : pick(COLORS.filter(c => c !== word));
-  const rule = level===3 && Math.random() < 0.4 ? 'word' : 'ink';
+  // 規則切換：難度 2 偶爾（25%）、難度 3 常常（40%）要「讀字」而不是「看顏色」
+  const rule = Math.random() < (level===3 ? 0.4 : level===2 ? 0.25 : 0) ? 'word' : 'ink';
   const target = rule==='ink' ? ink : word;
   const ruleText = T(rule === 'ink' ? 'rule_ink' : 'rule_word');
-  const stage = `${level===3 ? `<div class="rule">${ruleText}</div>` : ''}<div class="word" style="color:${ink.v}">${cName(word.k)}</div>`;
+  const stage = `${level>=2 ? `<div class="rule">${ruleText}</div>` : ''}<div class="word" style="color:${ink.v}">${cName(word.k)}</div>`;
   const label = T('l_stroop')(cName(word.k), cName(ink.k), ruleText);
   if(mode === 'tf'){
     const truth = Math.random() < 0.5;
@@ -600,7 +670,7 @@ function genCount(level, mode, three){
     return {type:'count', mode, kind:'bool', answer:truth, stage,
       prompt:T('p_countTf')(what(s2), s2), speak:null, label:T('l_countTf')(what(count), count, s2)};
   }
-  return {type:'count', mode, kind:'num', answer:count, options: mode==='choice' ? numOptions(count, three ? 3 : 4) : null,
+  return {type:'count', mode, kind:'num', answer:count, options: mode==='choice' ? numOptions(count, three ? 3 : 4, {op:'count', a:0, b:0}) : null,
     stage, prompt:T('p_count')(what(2)), speak:null, label:T('l_count')(what(count), count)};
 }
 const GEN = {math:genMath, stroop:genStroop, count:genCount};
@@ -620,7 +690,9 @@ function readSettings(){
     orient: document.querySelector('input[name=orient]:checked').value,
     level: +document.querySelector('input[name=level]:checked').value,
     limit: +document.querySelector('input[name=limit]:checked').value,
-    len: document.querySelector('input[name=len]:checked').value,
+    lenType: document.querySelector('input[name=lenType]:checked').value,
+    lenVal: clampLen(document.querySelector('input[name=lenType]:checked').value, $('#lenVal').value),
+    presets: PRESETS,
     voiceOut: $('#voiceOut').checked,
     lang: LANG
   };
@@ -637,7 +709,12 @@ function loadPrefs(){
   // 舊版設定只存一個 mode（mix＝全選），這裡轉成新版的多選
   const modes = s.modes || (s.mode === 'mix' ? ['choice','tf','short'] : [s.mode || 'choice']);
   document.querySelectorAll('#modes input').forEach(i => i.checked = modes.includes(i.value));
-  set('level', s.level); set('limit', s.limit); set('len', s.len);
+  set('level', s.level); set('limit', s.limit);
+  // 舊版只有固定選項（20 題／60 秒／2 分鐘／手動），轉成新版的「種類＋數值」
+  const old = {q20:['count',20], s60:['time',1], s120:['time',2], free:['free',20]}[s.len];
+  const lt = s.lenType || (old ? old[0] : 'count'), lv = s.lenVal != null ? s.lenVal : (old ? old[1] : 20);
+  set('lenType', lt); LEN_LAST[lt] = lv;
+  if(Array.isArray(s.presets) && s.presets.length === 3) PRESETS = s.presets;
   if(s.orient) set('orient', s.orient);
   $('#voiceOut').checked = !!s.voiceOut;
   $('#gesture').checked = !!s.gesture; $('#gswap').checked = !!s.gswap;
@@ -910,7 +987,46 @@ function onRunPose(g, now){
 
 /* ---------- session ---------- */
 let S = null, wakeLock = null, raf = 0;
-const LEN_MS = {s60:60000, s120:120000};
+// 訓練長度：題數 5–1200、時間 0.5–60 分鐘（上限依心智疲勞與腦耐力訓練文獻常用的 30 分鐘，再留餘裕）
+const LEN_LIM = {count:{min:5, max:1200, step:1}, time:{min:0.5, max:60, step:0.5}};
+const SEC_PER_Q = 3;   // 估計每題（含回饋）約 3 秒，只用來換算預估時間
+let PRESETS = [{t:'count', v:20}, {t:'time', v:2}, {t:'time', v:10}];
+const LEN_LAST = {count:20, time:2, free:20};
+let presetEditing = false;
+function clampLen(t, v){
+  if(t === 'free') return 0;
+  const L = LEN_LIM[t]; let x = parseFloat(v);
+  if(!isFinite(x)) x = t === 'count' ? 20 : 2;
+  x = Math.round(x / L.step) * L.step;
+  return Math.min(L.max, Math.max(L.min, x));
+}
+const lenMs = st => st.lenType === 'time' ? st.lenVal * 60000 : 0;
+function syncLenUI(){
+  const t = document.querySelector('input[name=lenType]:checked').value;
+  const inp = $('#lenVal');
+  $('#lenRow').hidden = t === 'free';
+  if(t !== 'free'){
+    const L = LEN_LIM[t];
+    inp.min = L.min; inp.max = L.max; inp.step = L.step;
+    if(inp.dataset.type !== t){ inp.value = LEN_LAST[t]; inp.dataset.type = t; }
+    $('#lenUnit').textContent = T(t === 'count' ? 'u_count' : 'u_time');
+  }
+  const v = clampLen(t, inp.value);
+  const mins = t === 'time' ? v : t === 'count' ? v * SEC_PER_Q / 60 : 0;
+  $('#lenEst').textContent = t === 'count' ? T('est')(mins < 1 ? mins.toFixed(1) : Math.round(mins)) : '';
+  const warn = mins >= 30;
+  $('#lenNote').textContent = t === 'free' ? '' : (warn ? T('lenWarn') + ' ' : '') + T('lenCap');
+  $('#lenNote').classList.toggle('warn', warn);
+  renderPresets();
+}
+function renderPresets(){
+  const t = document.querySelector('input[name=lenType]:checked').value, v = clampLen(t, $('#lenVal').value);
+  const row = $('#presetRow');
+  row.classList.toggle('editing', presetEditing);
+  row.innerHTML = PRESETS.map((p, i) => `<button class="pbtn${!presetEditing && p.t === t && p.v === v ? ' on' : ''}" data-i="${i}">${esc(T('pLabel')(p))}</button>`).join('');
+  $('#presetEdit').textContent = T(presetEditing ? 'presetDone' : 'presetEdit');
+  $('#presetHint').hidden = !presetEditing;
+}
 
 function show(id){ ['setup','run','result'].forEach(x => $('#'+x).hidden = (x !== id)); window.scrollTo(0,0); }
 
@@ -958,8 +1074,8 @@ function runCountdown(sess, stage){
 function nextQ(){
   if(!S || !S.active) return;
   const st = S.st;
-  if(st.len === 'q20' && S.log.length >= 20) return endSession();
-  if(LEN_MS[st.len] && performance.now() - S.t0 >= LEN_MS[st.len]) return endSession();
+  if(st.lenType === 'count' && S.log.length >= st.lenVal) return endSession();
+  if(st.lenType === 'time' && performance.now() - S.t0 >= lenMs(st)) return endSession();
   const type = pick(st.types);
   S.cur = GEN[type](st.level, pick(st.modes), st.gesture);
   S.entry = '';
@@ -1097,14 +1213,14 @@ function loop(){
   const tick = () => {
     if(!S || !S.active) return;
     const now = performance.now(), el = now - S.t0, st = S.st;
-    const total = LEN_MS[st.len];
+    const total = lenMs(st);
     const shown = total ? Math.max(0, total - el) : el;
     const sec = total ? Math.ceil(shown/1000) : Math.floor(shown/1000);
     $('#rClock').textContent = `${Math.floor(sec/60)}:${String(sec%60).padStart(2,'0')}`;
     let frac = 1;
     if(st.limit && S.qStart && !S.locked) frac = Math.max(0, 1 - (now - S.qStart)/(st.limit*1000));
     else if(total) frac = Math.max(0, 1 - el/total);
-    else if(st.len === 'q20') frac = 1 - S.log.length/20;
+    else if(st.lenType === 'count') frac = Math.max(0, 1 - S.log.length/st.lenVal);
     $('#tbar').style.transform = `scaleX(${frac})`;
     if(total && el >= total && !S.locked){ endSession(); return; }
     raf = requestAnimationFrame(tick);
@@ -1211,6 +1327,28 @@ document.querySelectorAll('input[name=lang]').forEach(i => i.addEventListener('c
   LANG = i.value; applyLang();
   const s = readSettings(); savePrefs(s);
 }));
+document.querySelectorAll('input[name=lenType]').forEach(i => i.addEventListener('change', syncLenUI));
+$('#lenVal').addEventListener('input', () => { const t = document.querySelector('input[name=lenType]:checked').value; if(t !== 'free') LEN_LAST[t] = $('#lenVal').value; syncLenUI(); });
+$('#lenVal').addEventListener('change', () => {
+  const t = document.querySelector('input[name=lenType]:checked').value;
+  if(t === 'free') return;
+  const v = clampLen(t, $('#lenVal').value); $('#lenVal').value = v; LEN_LAST[t] = v; syncLenUI();
+});
+$('#presetEdit').addEventListener('click', () => { presetEditing = !presetEditing; renderPresets(); if(!presetEditing) savePrefs(readSettings()); });
+$('#presetRow').addEventListener('click', e => {
+  const b = e.target.closest('.pbtn'); if(!b) return;
+  const i = +b.dataset.i;
+  if(presetEditing){
+    const t = document.querySelector('input[name=lenType]:checked').value;
+    if(t === 'free') return;
+    PRESETS[i] = {t, v:clampLen(t, $('#lenVal').value)};
+  } else {
+    const p = PRESETS[i];
+    $('#lt-' + p.t).checked = true; $('#lenVal').dataset.type = p.t; $('#lenVal').value = p.v; LEN_LAST[p.t] = p.v;
+  }
+  syncLenUI();
+  savePrefs(readSettings());
+});
 function syncOrientUI(){ $('#orientNote').hidden = !$('#o-land').checked; }
 document.querySelectorAll('input[name=orient]').forEach(i => i.addEventListener('change', syncOrientUI));
 
