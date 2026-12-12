@@ -55,6 +55,8 @@ header.top p{margin:6px 0 0;color:var(--muted);font-size:14px}
 .lenrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .text.numin{width:120px;flex:none;font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;text-align:center}
 .unit{font-weight:700}
+.secwrap{display:inline-flex;align-items:center;gap:10px}
+.secwrap[hidden]{display:none}
 .presethead{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:4px}
 .presethead .sub{font-size:12px;font-weight:700;letter-spacing:.1em;color:var(--muted)}
 .pbtn{min-height:44px;padding:0 16px;border:1.5px solid var(--line);border-radius:999px;background:var(--surface);font-weight:700;font-variant-numeric:tabular-nums}
@@ -272,8 +274,9 @@ textarea.csv{width:100%;min-height:120px;font:12px ui-monospace,monospace;border
       <label class="chip"><input type="radio" name="lenType" id="lt-free" value="free"><span data-t="lenFree"></span></label>
     </div>
     <div class="lenrow" id="lenRow">
-      <input id="lenVal" class="text numin" type="number" inputmode="decimal" value="20" aria-labelledby="lenUnit">
+      <input id="lenVal" class="text numin" type="number" inputmode="numeric" value="20" aria-labelledby="lenUnit">
       <span id="lenUnit" class="unit"></span>
+      <span class="secwrap" id="secWrap" hidden><input id="lenSec" class="text numin" type="number" inputmode="numeric" min="0" max="59" step="1" value="0" aria-labelledby="secUnit"><span id="secUnit" class="unit" data-t="u_sec"></span></span>
       <span id="lenEst" class="note"></span>
     </div>
     <div class="presethead"><span class="sub" data-t="presets"></span><button class="link-btn" id="presetEdit" data-t="presetEdit"></button></div>
@@ -364,11 +367,11 @@ const STR = {
     level:'難度', l1:'1 基礎', l2:'2 進階', l3:'3 高壓',
     limit:'每題時限', lim0:'不限', lim3:'3 秒', lim5:'5 秒', lim8:'8 秒',
     len:'訓練長度', lt_count:'題數', lt_time:'時間', lenFree:'手動停止',
-    u_count:'題', u_time:'分鐘', est:m => `約 ${m} 分鐘`,
+    u_count:'題', u_time:'分', u_sec:'秒', est:m => `約 ${m} 分鐘`,
     presets:'常用快捷（點一下套用）', presetEdit:'編輯快捷', presetDone:'完成',
     presetHint:'編輯中：先設好上面的題數或時間，再點要存入的快捷按鈕。',
-    pLabel:p => p.t === 'count' ? `${p.v} 題` : `${p.v} 分鐘`,
-    lenCap:'上限 1200 題／60 分鐘。',
+    pLabel:p => p.t === 'count' ? `${p.v} 題` : [Math.floor(p.v/60) ? `${Math.floor(p.v/60)} 分` : '', p.v%60 ? `${p.v%60} 秒` : ''].filter(Boolean).join(' '),
+    lenCap:'題數 5–1200 題，時間 30 秒–60 分鐘。',
     lenWarn:'30 分鐘以上是研究用來誘發心智疲勞的時長，適合腦耐力訓練；若重點是動作品質，建議縮短。',
     voice:'語音', voice_b:'唸出題目', voice_s:'眼睛離開螢幕時用；顏色干擾題仍需看螢幕。朗讀中就可以作答',
     start:'開始', hist:'最近紀錄（只存在這台裝置）', clearAll:'清除全部', clearConfirm:'再按一次確認清除',
@@ -434,11 +437,11 @@ const STR = {
     level:'Level', l1:'1 Basic', l2:'2 Advanced', l3:'3 High load',
     limit:'Time per question', lim0:'No limit', lim3:'3 s', lim5:'5 s', lim8:'8 s',
     len:'Session length', lt_count:'Questions', lt_time:'Time', lenFree:'Until stopped',
-    u_count:'questions', u_time:'minutes', est:m => `about ${m} min`,
+    u_count:'questions', u_time:'min', u_sec:'s', est:m => `about ${m} min`,
     presets:'Quick picks (tap to apply)', presetEdit:'Edit quick picks', presetDone:'Done',
     presetHint:'Editing: set the questions or time above, then tap the quick pick to save it there.',
-    pLabel:p => p.t === 'count' ? `${p.v} Q` : `${p.v} min`,
-    lenCap:'Limit: 1200 questions / 60 minutes.',
+    pLabel:p => p.t === 'count' ? `${p.v} Q` : [Math.floor(p.v/60) ? `${Math.floor(p.v/60)} min` : '', p.v%60 ? `${p.v%60} s` : ''].filter(Boolean).join(' '),
+    lenCap:'Questions: 5–1200. Time: 30 s to 60 min.',
     lenWarn:'30 minutes or more is the range studies use to induce mental fatigue. Good for brain endurance training; shorten it if movement quality is the focus.',
     voice:'Voice', voice_b:'Read questions aloud', voice_s:'For when eyes are off the screen. Stroop still needs the screen. You can answer while it is reading',
     start:'Start', hist:'Recent sessions (this device only)', clearAll:'Clear all', clearConfirm:'Tap again to clear',
@@ -690,8 +693,9 @@ function readSettings(){
     orient: document.querySelector('input[name=orient]:checked').value,
     level: +document.querySelector('input[name=level]:checked').value,
     limit: +document.querySelector('input[name=limit]:checked').value,
-    lenType: document.querySelector('input[name=lenType]:checked').value,
-    lenVal: clampLen(document.querySelector('input[name=lenType]:checked').value, $('#lenVal').value),
+    lenType: curType(),
+    lenVal: curLen(),
+    lenSec: true,
     presets: PRESETS,
     voiceOut: $('#voiceOut').checked,
     lang: LANG
@@ -711,10 +715,12 @@ function loadPrefs(){
   document.querySelectorAll('#modes input').forEach(i => i.checked = modes.includes(i.value));
   set('level', s.level); set('limit', s.limit);
   // 舊版只有固定選項（20 題／60 秒／2 分鐘／手動），轉成新版的「種類＋數值」
-  const old = {q20:['count',20], s60:['time',1], s120:['time',2], free:['free',20]}[s.len];
-  const lt = s.lenType || (old ? old[0] : 'count'), lv = s.lenVal != null ? s.lenVal : (old ? old[1] : 20);
-  set('lenType', lt); LEN_LAST[lt] = lv;
-  if(Array.isArray(s.presets) && s.presets.length === 3) PRESETS = s.presets;
+  const old = {q20:['count',20], s60:['time',60], s120:['time',120], free:['free',20]}[s.len];
+  const toSec = (t, v) => t === 'time' && !s.lenSec ? Math.round(v * 60) : v;   // 上一版的時間存的是分鐘
+  const lt = s.lenType || (old ? old[0] : 'count');
+  const lv = s.lenVal != null ? toSec(lt, s.lenVal) : (old ? old[1] : 20);
+  set('lenType', lt); LEN_LAST[lt] = clampLen(lt, lv) || 20;
+  if(Array.isArray(s.presets) && s.presets.length === 3) PRESETS = s.presets.map(p => ({t:p.t, v:clampLen(p.t, toSec(p.t, p.v))}));
   if(s.orient) set('orient', s.orient);
   $('#voiceOut').checked = !!s.voiceOut;
   $('#gesture').checked = !!s.gesture; $('#gswap').checked = !!s.gswap;
@@ -988,31 +994,45 @@ function onRunPose(g, now){
 /* ---------- session ---------- */
 let S = null, wakeLock = null, raf = 0;
 // 訓練長度：題數 5–1200、時間 0.5–60 分鐘（上限依心智疲勞與腦耐力訓練文獻常用的 30 分鐘，再留餘裕）
-const LEN_LIM = {count:{min:5, max:1200, step:1}, time:{min:0.5, max:60, step:0.5}};
+// 訓練長度：題數 5–1200、時間 30 秒–60 分鐘（上限依心智疲勞與腦耐力訓練文獻常用的 30 分鐘，再留餘裕）
+// 時間在程式裡一律用「秒」存
+const LEN_LIM = {count:{min:5, max:1200}, time:{min:30, max:3600}};
 const SEC_PER_Q = 3;   // 估計每題（含回饋）約 3 秒，只用來換算預估時間
-let PRESETS = [{t:'count', v:20}, {t:'time', v:2}, {t:'time', v:10}];
-const LEN_LAST = {count:20, time:2, free:20};
+let PRESETS = [{t:'count', v:20}, {t:'time', v:120}, {t:'time', v:600}];
+const LEN_LAST = {count:20, time:120, free:20};
 let presetEditing = false;
+const curType = () => document.querySelector('input[name=lenType]:checked').value;
 function clampLen(t, v){
   if(t === 'free') return 0;
-  const L = LEN_LIM[t]; let x = parseFloat(v);
-  if(!isFinite(x)) x = t === 'count' ? 20 : 2;
-  x = Math.round(x / L.step) * L.step;
+  const L = LEN_LIM[t]; let x = Math.round(parseFloat(v));
+  if(!isFinite(x)) x = t === 'count' ? 20 : 120;
   return Math.min(L.max, Math.max(L.min, x));
 }
-const lenMs = st => st.lenType === 'time' ? st.lenVal * 60000 : 0;
+// 欄位裡目前的數值（題數，或分＋秒換成總秒數），還沒套上下限
+function rawLen(t){
+  if(t === 'time') return (parseInt($('#lenVal').value, 10) || 0) * 60 + (parseInt($('#lenSec').value, 10) || 0);
+  return $('#lenVal').value;
+}
+const curLen = () => clampLen(curType(), rawLen(curType()));
+function setLenFields(t, v){
+  if(t === 'time'){ $('#lenVal').value = Math.floor(v / 60); $('#lenSec').value = v % 60; }
+  else if(t === 'count') $('#lenVal').value = v;
+  $('#lenVal').dataset.type = t;
+}
+const lenMs = st => st.lenType === 'time' ? st.lenVal * 1000 : 0;
 function syncLenUI(){
-  const t = document.querySelector('input[name=lenType]:checked').value;
+  const t = curType();
   const inp = $('#lenVal');
   $('#lenRow').hidden = t === 'free';
+  $('#secWrap').hidden = t !== 'time';
   if(t !== 'free'){
-    const L = LEN_LIM[t];
-    inp.min = L.min; inp.max = L.max; inp.step = L.step;
-    if(inp.dataset.type !== t){ inp.value = LEN_LAST[t]; inp.dataset.type = t; }
+    if(t === 'time'){ inp.min = 0; inp.max = 60; inp.step = 1; }
+    else { inp.min = LEN_LIM.count.min; inp.max = LEN_LIM.count.max; inp.step = 1; }
+    if(inp.dataset.type !== t) setLenFields(t, LEN_LAST[t]);
     $('#lenUnit').textContent = T(t === 'count' ? 'u_count' : 'u_time');
   }
-  const v = clampLen(t, inp.value);
-  const mins = t === 'time' ? v : t === 'count' ? v * SEC_PER_Q / 60 : 0;
+  const v = curLen();
+  const mins = t === 'time' ? v / 60 : t === 'count' ? v * SEC_PER_Q / 60 : 0;
   $('#lenEst').textContent = t === 'count' ? T('est')(mins < 1 ? mins.toFixed(1) : Math.round(mins)) : '';
   const warn = mins >= 30;
   $('#lenNote').textContent = t === 'free' ? '' : (warn ? T('lenWarn') + ' ' : '') + T('lenCap');
@@ -1020,7 +1040,7 @@ function syncLenUI(){
   renderPresets();
 }
 function renderPresets(){
-  const t = document.querySelector('input[name=lenType]:checked').value, v = clampLen(t, $('#lenVal').value);
+  const t = curType(), v = curLen();
   const row = $('#presetRow');
   row.classList.toggle('editing', presetEditing);
   row.innerHTML = PRESETS.map((p, i) => `<button class="pbtn${!presetEditing && p.t === t && p.v === v ? ' on' : ''}" data-i="${i}">${esc(T('pLabel')(p))}</button>`).join('');
@@ -1328,23 +1348,25 @@ document.querySelectorAll('input[name=lang]').forEach(i => i.addEventListener('c
   const s = readSettings(); savePrefs(s);
 }));
 document.querySelectorAll('input[name=lenType]').forEach(i => i.addEventListener('change', syncLenUI));
-$('#lenVal').addEventListener('input', () => { const t = document.querySelector('input[name=lenType]:checked').value; if(t !== 'free') LEN_LAST[t] = $('#lenVal').value; syncLenUI(); });
-$('#lenVal').addEventListener('change', () => {
-  const t = document.querySelector('input[name=lenType]:checked').value;
-  if(t === 'free') return;
-  const v = clampLen(t, $('#lenVal').value); $('#lenVal').value = v; LEN_LAST[t] = v; syncLenUI();
+['#lenVal', '#lenSec'].forEach(id => {
+  $(id).addEventListener('input', () => syncLenUI());
+  // 離開欄位時套用上下限，並把超過 59 的秒數進位成分鐘（例如 0 分 90 秒 → 1 分 30 秒）
+  $(id).addEventListener('change', () => {
+    const t = curType(); if(t === 'free') return;
+    const v = curLen(); setLenFields(t, v); LEN_LAST[t] = v; syncLenUI();
+  });
 });
 $('#presetEdit').addEventListener('click', () => { presetEditing = !presetEditing; renderPresets(); if(!presetEditing) savePrefs(readSettings()); });
 $('#presetRow').addEventListener('click', e => {
   const b = e.target.closest('.pbtn'); if(!b) return;
   const i = +b.dataset.i;
   if(presetEditing){
-    const t = document.querySelector('input[name=lenType]:checked').value;
+    const t = curType();
     if(t === 'free') return;
-    PRESETS[i] = {t, v:clampLen(t, $('#lenVal').value)};
+    PRESETS[i] = {t, v:curLen()};
   } else {
     const p = PRESETS[i];
-    $('#lt-' + p.t).checked = true; $('#lenVal').dataset.type = p.t; $('#lenVal').value = p.v; LEN_LAST[p.t] = p.v;
+    $('#lt-' + p.t).checked = true; setLenFields(p.t, p.v); LEN_LAST[p.t] = p.v;
   }
   syncLenUI();
   savePrefs(readSettings());
